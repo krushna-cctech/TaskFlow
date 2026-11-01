@@ -4,11 +4,13 @@ name: OpenAPI Validation
 on:
   push:
     paths:
-      - "swagger.yaml"
+      - "Docs/swagger.yaml"
+      - ".github/workflows/openapi_validation.yaml"
 
   pull_request:
     paths:
-      - "swagger.yaml"
+      - "Docs/swagger.yaml"
+      - ".github/workflows/openapi_validation.yaml"
 
   workflow_dispatch:
 
@@ -26,7 +28,7 @@ jobs:
 
       - name: Validate Swagger YAML
         run: |
-          npx --yes @redocly/cli lint swagger.yaml
+          npx --yes @redocly/cli lint Docs/swagger.yaml
 
       - name: Validation successful
         if: success()
