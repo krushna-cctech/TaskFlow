@@ -1,0 +1,34 @@
+
+name: OpenAPI Validation
+
+on:
+  push:
+    paths:
+      - "swagger.yaml"
+
+  pull_request:
+    paths:
+      - "swagger.yaml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-api:
+    name: Validate OpenAPI Specification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Swagger YAML
+        run: |
+          npx --yes @redocly/cli lint swagger.yaml
+
+      - name: Validation successful
+        if: success()
+        run: |
+          echo "OpenAPI specification is valid!"
