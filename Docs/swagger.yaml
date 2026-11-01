@@ -1570,6 +1570,7 @@ components:
           description: Top-to-bottom order inside the column. Set by the server; clients only sort by it.
           example: 3072
         assignee:
+          type: object
           allOf:
             - $ref: '#/components/schemas/UserSummary'
           nullable: true
@@ -1579,6 +1580,7 @@ components:
           nullable: true
           example: '2026-11-15'
         priority:
+          type: string
           allOf:
             - $ref: '#/components/schemas/TaskPriority'
           nullable: true
@@ -1592,6 +1594,7 @@ components:
           format: date-time
           nullable: true
         archived_by:
+          type: object
           allOf:
             - $ref: '#/components/schemas/UserSummary'
           nullable: true
@@ -1600,6 +1603,7 @@ components:
           format: date-time
           nullable: true
         trashed_by:
+          type: object
           allOf:
             - $ref: '#/components/schemas/UserSummary'
           nullable: true
@@ -1627,6 +1631,7 @@ components:
           type: string
           format: date-time
         updated_by:
+          type: object
           allOf:
             - $ref: '#/components/schemas/UserSummary'
           nullable: true
@@ -1686,6 +1691,7 @@ components:
           format: date
           nullable: true
         priority:
+          type: string
           allOf:
             - $ref: '#/components/schemas/TaskPriority'
           nullable: true
@@ -1718,6 +1724,7 @@ components:
           nullable: true
           description: '`null` removes the due date (US-14).'
         priority:
+          type: string
           allOf:
             - $ref: '#/components/schemas/TaskPriority'
           nullable: true
@@ -1886,6 +1893,7 @@ components:
         activity:
           $ref: '#/components/schemas/Activity'
         task:
+          type: object
           allOf:
             - $ref: '#/components/schemas/Task'
           nullable: true
