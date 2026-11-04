@@ -63,12 +63,24 @@ tool is currently configured in this repository.
 | `db_schema.dbml` | Planned MySQL-oriented database design |
 | `tests/todo_api_test.go` | Black-box test scaffold for the TODO API workflow |
 
-There is currently no application source tree or executable setup
-command. The API test scaffold requires a running service and
+The repository includes a Go module and generated OpenAPI models plus
+standard-library `net/http` server interfaces, but does not yet include
+application handlers or a runnable service. To generate the API locally
+after changing `Docs/swagger.yaml`, run:
+
+```sh
+go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
+```
+
+The GitHub Actions code-generation workflow runs only when
+`Docs/swagger.yaml` changes on `main`. It validates the contract before
+generation and commits changed generated code. The API test scaffold requires
+a running service and
 `TODO_API_BASE_URL`; it skips when that variable is not set. The scaffold
 currently exercises the earlier TODO-only contract and must be aligned with
 the board-scoped API when implementation begins. Add build, run, and full
-test instructions when the Go service and its dependencies are added.
+service test instructions when application handlers and dependencies are
+added.
 
 ## API design
 
@@ -132,11 +144,11 @@ for the board to work.
 
 ## Development status
 
-There are no application build or run commands because this repository
-does not contain Go source code, `go.mod`, SQL migrations, or Docker
-configuration. The API test scaffold can be compiled independently and
-will exercise the TODO workflow when pointed at a running service.
-Expand coverage as implementation begins to include input validation,
+There are no service run commands because this repository does not yet
+contain application handlers, SQL migrations, or Docker configuration.
+The generated OpenAPI package can be compile-checked with `go test ./...`;
+the API test scaffold skips unless pointed at a running service. Expand
+coverage as implementation begins to include input validation,
 pagination, database failures, and the Kanban board's empty and error
 states.
 

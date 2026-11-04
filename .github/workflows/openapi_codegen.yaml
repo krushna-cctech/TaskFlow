@@ -1,0 +1,49 @@
+name: OpenAPI Code Generation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Docs/swagger.yaml"
+
+permissions:
+  contents: write
+
+jobs:
+  generate-api:
+    name: Validate and Generate Go API
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Validate OpenAPI specification
+        run: npx --yes @redocly/cli lint Docs/swagger.yaml
+
+      - name: Prepare generated-code directory
+        run: mkdir -p internal/api/generated
+
+      - name: Generate standard-library HTTP API
+        run: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
+
+      - name: Verify generated code
+        run: go test ./...
+
+      - name: Commit generated code
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/api/generated/api.gen.go
+          if git diff --cached --quiet; then
+            echo "Generated API is unchanged."
+          else
+            git commit -m "chore: regenerate OpenAPI Go API"
+            git push origin HEAD:main
+          fi
