@@ -46,6 +46,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Prepare generated-code directory
+        run: mkdir -p internal/api/generated
+
       - name: Generate standard-library HTTP API
         run: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
 
