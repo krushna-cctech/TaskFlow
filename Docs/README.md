@@ -72,10 +72,10 @@ after changing `Docs/swagger.yaml`, run:
 go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
 ```
 
-The unified GitHub Actions workflow validates `Docs/swagger.yaml` on pushes
-and pull requests when the contract or workflow changes. On successful pushes
-to `main`, it also generates and verifies the Go API, then commits changed
-generated code. The API test scaffold requires a running service and
+The GitHub Actions code-generation workflow runs only when
+`Docs/swagger.yaml` changes on `main`. It validates the contract before
+generation and commits changed generated code. The API test scaffold requires
+a running service and
 `TODO_API_BASE_URL`; it skips when that variable is not set. The scaffold
 currently exercises the earlier TODO-only contract and must be aligned with
 the board-scoped API when implementation begins. Add build, run, and full
