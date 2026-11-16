@@ -6,11 +6,13 @@ on:
     paths:
       - "Docs/swagger.yaml"
       - ".github/workflows/openapi_validation.yaml"
+      - "oapi-codegen.yaml"
 
   pull_request:
     paths:
       - "Docs/swagger.yaml"
       - ".github/workflows/openapi_validation.yaml"
+      - "oapi-codegen.yaml"
 
   workflow_dispatch:
 
@@ -31,11 +33,8 @@ jobs:
 
   generate-api:
     name: Generate and Verify Go API
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate-api
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -49,21 +48,11 @@ jobs:
       - name: Prepare generated-code directory
         run: mkdir -p internal/api/generated
 
-      - name: Generate standard-library HTTP API
+      - name: Generate Go API
         run: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
+
+      - name: Verify generated code is up to date
+        run: git diff --exit-code -- internal/api/generated
 
       - name: Verify generated code
         run: go test ./...
-
-      - name: Commit generated code
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add internal/api/generated/api.gen.go
-          if git diff --cached --quiet; then
-            echo "Generated API is unchanged."
-          else
-            git commit -m "chore: regenerate OpenAPI Go API"
-            git push origin HEAD:main
-          fi
