@@ -65,22 +65,22 @@ tool is currently configured in this repository.
 
 The repository includes a Go module and generated OpenAPI models plus
 standard-library `net/http` server interfaces, but does not yet include
-application handlers or a runnable service. To generate the API locally
-after changing `Docs/swagger.yaml`, run:
+application handlers or a runnable service. After changing `Docs/swagger.yaml`,
+regenerate the models and server interface with:
 
 ```sh
 go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
 ```
 
 The unified GitHub Actions workflow validates `Docs/swagger.yaml` on pushes
-and pull requests when the contract or workflow changes. On successful pushes
-to `main`, it also generates and verifies the Go API, then commits changed
-generated code. The API test scaffold requires a running service and
-`TODO_API_BASE_URL`; it skips when that variable is not set. The scaffold
+and pull requests when the contract, generator config, or workflow changes.
+It also regenerates the Go API and verifies the generated file is up to date
+and compiles. Commit generated-code changes alongside the corresponding
+OpenAPI or generator-config changes. The API test scaffold requires a running
+service with `TODO_API_BASE_URL` set; it skips otherwise. The scaffold
 currently exercises the earlier TODO-only contract and must be aligned with
 the board-scoped API when implementation begins. Add build, run, and full
-service test instructions when application handlers and dependencies are
-added.
+service test instructions when application handlers and dependencies are added.
 
 ## API design
 
