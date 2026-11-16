@@ -52,7 +52,21 @@ jobs:
         run: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
 
       - name: Verify generated code is up to date
+        if: github.event_name == 'pull_request'
         run: git diff --exit-code -- internal/api/generated
 
       - name: Verify generated code
         run: go test ./...
+
+      - name: Commit generated code to the branch
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/api/generated
+          if git diff --cached --quiet; then
+            echo "Generated API is unchanged."
+          else
+            git commit -m "chore: regenerate OpenAPI Go API"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
