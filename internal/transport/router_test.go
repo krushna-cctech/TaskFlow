@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/krushna-cctech/TaskFlow/internal/middleware"
 	"github.com/krushna-cctech/TaskFlow/internal/service"
 )
 
@@ -142,7 +143,7 @@ func TestMiddlewareAddsRequestID(t *testing.T) {
 }
 
 func TestRecoveryMiddlewareReturnsServerError(t *testing.T) {
-	handler := (&Handler{logger: quietLogger()}).recoveryMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := middleware.Recovery(quietLogger())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("test panic")
 	}))
 	response := httptest.NewRecorder()
@@ -150,6 +151,12 @@ func TestRecoveryMiddlewareReturnsServerError(t *testing.T) {
 
 	if response.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, response.Code)
+	}
+	if response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("expected JSON error content type, got %q", response.Header().Get("Content-Type"))
+	}
+	if body := strings.TrimSpace(response.Body.String()); body != `{"error":{"code":"internal_error","message":"An unexpected error occurred."}}` {
+		t.Fatalf("unexpected recovery response: %s", body)
 	}
 }
 

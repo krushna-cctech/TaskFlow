@@ -1,7 +1,6 @@
-package transport
+package endpoints
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -34,24 +32,18 @@ type errorBody struct {
 	} `json:"error"`
 }
 
-type statusWriter struct {
-	http.ResponseWriter
-	status      int
-	wroteHeader bool
-}
-
-var requestSequence atomic.Uint64
-
-func NewHandler(svc *service.Service, logger *slog.Logger) http.Handler {
+func RegisterRoutes(router *mux.Router, svc *service.Service, logger *slog.Logger) {
+	if router == nil {
+		panic("endpoints: router must not be nil")
+	}
 	if svc == nil {
-		panic("transport: service must not be nil")
+		panic("endpoints: service must not be nil")
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	h := &Handler{service: svc, logger: logger}
-	router := mux.NewRouter()
 	router.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Endpoint not found.")
 	})
@@ -73,12 +65,6 @@ func NewHandler(svc *service.Service, logger *slog.Logger) http.Handler {
 	apiRouter.HandleFunc("/tasks/{taskId:[0-9]+}/unarchive", h.taskAction("unarchive")).Methods(http.MethodPost)
 	apiRouter.HandleFunc("/tasks/{taskId:[0-9]+}/trash", h.taskAction("trash")).Methods(http.MethodPost)
 	apiRouter.HandleFunc("/tasks/{taskId:[0-9]+}/restore", h.taskAction("restore")).Methods(http.MethodPost)
-
-	var handler http.Handler = router
-	handler = h.recoveryMiddleware(handler)
-	handler = h.loggingMiddleware(handler)
-	handler = h.requestIDMiddleware(handler)
-	return handler
 }
 
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
@@ -357,63 +343,6 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (h *Handler) requestIDMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestID := fmt.Sprintf("req-%d", requestSequence.Add(1))
-		w.Header().Set("X-Request-ID", requestID)
-		next.ServeHTTP(w, r.WithContext(contextWithRequestID(r, requestID)))
-	})
-}
-
-func (h *Handler) recoveryMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				h.logger.ErrorContext(r.Context(), "panic handling HTTP request", "panic", recovered)
-				if recorder, ok := w.(*statusWriter); !ok || !recorder.wroteHeader {
-					writeError(w, http.StatusInternalServerError, "internal_error", "An unexpected error occurred.")
-				}
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (h *Handler) loggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		recorder := &statusWriter{ResponseWriter: w}
-		start := time.Now()
-		next.ServeHTTP(recorder, r)
-		status := recorder.status
-		if status == 0 {
-			status = http.StatusOK
-		}
-		h.logger.InfoContext(r.Context(), "HTTP request",
-			"request_id", requestIDFromContext(r),
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", status,
-			"duration", time.Since(start),
-		)
-	})
-}
-
-func (w *statusWriter) WriteHeader(status int) {
-	if w.wroteHeader {
-		return
-	}
-	w.status = status
-	w.wroteHeader = true
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *statusWriter) Write(body []byte) (int, error) {
-	if !w.wroteHeader {
-		w.WriteHeader(http.StatusOK)
-	}
-	return w.ResponseWriter.Write(body)
-}
-
 func pathID(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	value := mux.Vars(r)[name]
 	id, err := strconv.ParseInt(value, 10, 64)
@@ -513,17 +442,6 @@ func decodeUpdateTask(w http.ResponseWriter, r *http.Request) (service.UpdateTas
 }
 
 var errJSONAlreadyWritten = errors.New("JSON error response already written")
-
-type requestIDContextKey struct{}
-
-func contextWithRequestID(r *http.Request, requestID string) context.Context {
-	return context.WithValue(r.Context(), requestIDContextKey{}, requestID)
-}
-
-func requestIDFromContext(r *http.Request) string {
-	requestID, _ := r.Context().Value(requestIDContextKey{}).(string)
-	return requestID
-}
 
 func isJSONNull(raw json.RawMessage) bool {
 	return strings.TrimSpace(string(raw)) == "null"
