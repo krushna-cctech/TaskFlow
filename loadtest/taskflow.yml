@@ -1,0 +1,131 @@
+# Load test for the Task Flow API.
+#
+# Pick a profile with --environment (or use the npm scripts):
+#   smoke   1 user per second for 10 s     - quick check that everything works
+#   load    ramp to 20 users/s, hold 2 min - normal traffic
+#   stress  ramp to 100 users/s            - find where it starts to break
+#
+# The API must be running first: go run .   (from the repo root)
+
+config:
+  target: "http://localhost:8080"
+  http:
+    timeout: 10
+  plugins:
+    expect:
+      outputFormat: prettyError # only print failed expectations
+    ensure: {}
+  environments:
+    smoke:
+      phases:
+        - name: smoke
+          duration: 10
+          arrivalRate: 1
+      ensure:
+        thresholds:
+          - http.response_time.p95: 200
+        conditions:
+          - expression: vusers.failed == 0
+    load:
+      phases:
+        - name: warm up
+          duration: 30
+          arrivalRate: 2
+          rampTo: 20
+        - name: steady
+          duration: 120
+          arrivalRate: 20
+      ensure:
+        thresholds:
+          - http.response_time.p95: 100
+          - http.response_time.p99: 250
+        conditions:
+          - expression: vusers.failed == 0
+    stress:
+      phases:
+        - name: ramp up
+          duration: 60
+          arrivalRate: 10
+          rampTo: 100
+        - name: peak
+          duration: 60
+          arrivalRate: 100
+      ensure:
+        thresholds:
+          - http.response_time.p99: 1000
+
+# The API has one built-in board (id 1) with columns 1 (To Do), 2 (In Progress)
+# and 3 (Done).
+scenarios:
+  # One user going through the whole life of a todo:
+  # create, get one, get many, update, delete.
+  - name: todo lifecycle
+    weight: 3
+    flow:
+      - post:
+          url: "/api/v1/boards/1/tasks"
+          json:
+            column_id: 1
+            title: "Write release notes"
+            priority: "high"
+            due_date: "2030-01-15"
+          capture:
+            - json: "$.id"
+              as: taskId
+            - json: "$.version"
+              as: version
+          expect:
+            - statusCode: 201
+
+      - get:
+          url: "/api/v1/tasks/{{ taskId }}"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/v1/boards/1/tasks?q=release&column_id=1"
+          expect:
+            - statusCode: 200
+
+      - patch:
+          url: "/api/v1/tasks/{{ taskId }}"
+          json:
+            version: "{{ version }}"
+            description: "Changelog for the next release"
+          expect:
+            - statusCode: 200
+
+      - delete:
+          url: "/api/v1/tasks/{{ taskId }}"
+          expect:
+            - statusCode: 204
+
+  # Most real traffic is reading: create one todo, read it a few times,
+  # then clean up.
+  - name: browse todos
+    weight: 7
+    flow:
+      - post:
+          url: "/api/v1/boards/1/tasks"
+          json:
+            column_id: 2
+            title: "Something to read"
+          capture:
+            - json: "$.id"
+              as: taskId
+          expect:
+            - statusCode: 201
+      - loop:
+          - get:
+              url: "/api/v1/boards/1/tasks?column_id=2"
+              expect:
+                - statusCode: 200
+          - get:
+              url: "/api/v1/tasks/{{ taskId }}"
+              expect:
+                - statusCode: 200
+        count: 5
+      - delete:
+          url: "/api/v1/tasks/{{ taskId }}"
+          expect:
+            - statusCode: 204

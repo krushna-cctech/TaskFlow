@@ -2,4 +2,3 @@ package: generated
 output: internal/api/generated/api.gen.go
 generate:
   models: true
-  std-http-server: true

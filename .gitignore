@@ -91,3 +91,9 @@ docker-compose.override.yml
 
 .idea/
 .DS_Store
+
+# Artillery output
+loadtest/report-*.json
+
+# Node dependencies
+node_modules/

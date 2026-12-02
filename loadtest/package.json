@@ -1,0 +1,13 @@
+{
+  "name": "taskflow-loadtest",
+  "private": true,
+  "description": "Artillery load tests for the Task Flow API",
+  "scripts": {
+    "smoke": "artillery run --environment smoke taskflow.yml",
+    "load": "artillery run --environment load --output report-load.json taskflow.yml",
+    "stress": "artillery run --environment stress --output report-stress.json taskflow.yml"
+  },
+  "devDependencies": {
+    "artillery": "^2.0.34"
+  }
+}
