@@ -4,10 +4,11 @@ TaskFlow is a planned TODO management application with a Go REST API and
 MySQL persistence. Its end-user workflow is organized around a Kanban
 board with To Do, In Progress, and Done columns.
 
-> **Current status:** The Go application and frontend are not implemented.
-> This repository contains a black-box API test scaffold, but no Go module,
-> database migrations, Docker configuration, or running service. The API
-> and Kanban behavior described here are requirements, not shipped features.
+> **Current status:** A Go HTTP server now implements an in-memory subset of
+> the board and task API. Boards, columns, tasks, task moves, and archive/trash
+> actions work for the lifetime of the process. Authentication, persistence,
+> collaboration, and the frontend are not implemented yet; restarting the
+> server clears all data.
 
 ## Table of contents
 
@@ -63,58 +64,61 @@ tool is currently configured in this repository.
 | `db_schema.dbml` | Planned MySQL-oriented database design |
 | `tests/todo_api_test.go` | Black-box test scaffold for the TODO API workflow |
 
-The repository includes a Go module and generated OpenAPI models plus
-standard-library `net/http` server interfaces, but does not yet include
-application handlers or a runnable service. After changing `Docs/swagger.yaml`,
-regenerate the models and server interface with:
+The repository includes a Go module, generated OpenAPI models, and a runnable
+Go HTTP server using Gorilla Mux. Run it with `go run ./cmd`; the API listens
+on `:8080`. Implemented endpoints are under `/api/v1` and currently include
+board create/list/get/rename/delete, task create/list/get/update/move, and
+task archive/unarchive/trash/restore/delete. A local demo user is used because
+authentication is not implemented. Data is held in memory only. Verify the
+code with `go test ./...`. After changing `Docs/swagger.yaml`, regenerate the
+models and server interface with:
 
 ```sh
 go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
 ```
 
+For a complete Windows-friendly `curl.exe` walkthrough of the implemented
+routes, start the server and run `.\Docs\api_requests.ps1` in PowerShell. The
+script creates and then deletes its own demo board and tasks.
+
 The unified GitHub Actions workflow validates `Docs/swagger.yaml` on pushes
 and pull requests when the contract, generator config, or workflow changes.
 It also regenerates the Go API and verifies the generated file is up to date
 and compiles. Commit generated-code changes alongside the corresponding
-OpenAPI or generator-config changes. The API test scaffold requires a running
-service with `TODO_API_BASE_URL` set; it skips otherwise. The scaffold
-currently exercises the earlier TODO-only contract and must be aligned with
-the board-scoped API when implementation begins. Add build, run, and full
-service test instructions when application handlers and dependencies are added.
+OpenAPI or generator-config changes. The black-box API test scaffold still
+describes the earlier TODO-only contract and must be updated to match the
+board-scoped API before it is run against this server.
 
 ## API design
 
-The planned API is a versioned REST API. The current API design describes
-these routes; they are not live endpoints yet:
+The server uses the `/api/v1` prefix. These routes are currently implemented
+in memory:
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET`, `POST` | `/v1/boards` | List accessible boards; create a private board |
-| `GET`, `PATCH` | `/v1/boards/{boardId}` | View or rename a board |
-| `GET`, `POST` | `/v1/boards/{boardId}/todos` | List/search or create active tasks |
-| `GET`, `PATCH`, `DELETE` | `/v1/boards/{boardId}/todos/{todoId}` | View, update, or move a task to trash |
-| `POST` | `/v1/boards/{boardId}/todos/bulk/trash` | Move selected tasks to trash |
-| `GET` | `/v1/boards/{boardId}/trash` | List trashed tasks |
-| `POST`, `DELETE` | `/v1/boards/{boardId}/trash/{todoId}/restore`, `/v1/boards/{boardId}/trash/{todoId}` | Restore or permanently delete a task |
-| `POST` | `/v1/boards/{boardId}/trash/bulk/delete` | Permanently delete selected trashed tasks |
-| `GET`, `POST`, `DELETE` | `/v1/boards/{boardId}/invitations` and `/v1/boards/{boardId}/members/{userId}` | Manage invitations and membership |
-| `POST` | `/v1/invitations/{invitationId}/accept` | Accept an invitation |
-| `GET` | `/v1/boards/{boardId}/activity` | Review board activity |
+| `GET`, `POST` | `/api/v1/boards` | List or create boards |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/boards/{boardId}` | View, rename, or delete a board |
+| `GET`, `POST` | `/api/v1/boards/{boardId}/tasks` | List/filter or create tasks |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/tasks/{taskId}` | View, update, or permanently delete a trashed task |
+| `POST` | `/api/v1/tasks/{taskId}/move` | Move or reorder a task |
+| `POST` | `/api/v1/tasks/{taskId}/archive`, `/unarchive`, `/trash`, `/restore` | Change a task's lifecycle state |
+| `DELETE` | `/api/v1/boards/{boardId}/trash` | Permanently delete all trashed tasks |
 | `GET` | `/health` | Check whether the API process is running |
-| `GET` | `/ready` | Check whether the API can serve requests |
 
-The API contract is a planned design, not a running service. Protected
-endpoints require an external-provider bearer token. Task deletion moves
-the task to trash; permanent deletion is a separate owner-only action.
-See [PRD.md](PRD.md) for product requirements and decisions.
+The OpenAPI document describes additional planned features, including
+authentication, members, comments, checklists, and activity history; those
+routes are not implemented yet. The current demo API has no authentication or
+authorization and uses one fixed local user, so do not expose it beyond local
+development. Task removal first moves a task to trash; permanent deletion
+requires a trashed task. See [PRD.md](PRD.md) for the full product requirements.
 
 ## Data model
 
 The planned DBML contains users, boards, memberships, invitations, tasks,
-assignees, and activity events. UUIDs, task names, statuses, board scoping,
-soft deletion, and audit retention are aligned with the OpenAPI contract.
-The schema is a design artifact and still requires migrations and
-implementation.
+assignees, and activity events. Its task model uses integer IDs, a title,
+board columns, task states, and soft deletion. The current in-memory service
+uses the generated OpenAPI models; database migrations and persistence are not
+implemented yet.
 
 For the Kanban workflow, the intended columns correspond to `pending`
 (To Do), `in_progress` (In Progress), and `completed` (Done). Keep the

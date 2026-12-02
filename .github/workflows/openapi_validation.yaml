@@ -45,11 +45,12 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Prepare generated-code directory
-        run: mkdir -p internal/api/generated
-
       - name: Generate Go API
-        run: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
+        run: |
+          mkdir -p internal/api/generated
+          test -d internal/api/generated
+          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 --config=oapi-codegen.yaml Docs/swagger.yaml
+          test -f internal/api/generated/api.gen.go
 
       - name: Verify generated code is up to date
         if: github.event_name == 'pull_request'
