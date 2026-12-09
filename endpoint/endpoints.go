@@ -22,7 +22,6 @@ type Endpoints struct {
 	CreateTask endpoint.Endpoint
 	GetTask    endpoint.Endpoint
 	UpdateTask endpoint.Endpoint
-	MoveTask   endpoint.Endpoint
 
 	// Archive and trash
 	ArchiveTask   endpoint.Endpoint
@@ -46,7 +45,6 @@ func MakeServerEndpoints(s service.Service) Endpoints {
 		CreateTask: MakeCreateTaskEndpoint(s),
 		GetTask:    MakeGetTaskEndpoint(s),
 		UpdateTask: MakeUpdateTaskEndpoint(s),
-		MoveTask:   MakeMoveTaskEndpoint(s),
 
 		ArchiveTask:   MakeTaskActionEndpoint(s.ArchiveTask),
 		UnarchiveTask: MakeTaskActionEndpoint(s.UnarchiveTask),

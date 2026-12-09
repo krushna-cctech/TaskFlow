@@ -2,6 +2,13 @@ package model
 
 import "time"
 
+// Task statuses: how far the work is.
+const (
+	StatusTodo       = "todo"
+	StatusInProgress = "in_progress"
+	StatusDone       = "done"
+)
+
 // Task states. A task is on the board (active), put away (archived) or in
 // the trash (trashed).
 const (
@@ -20,14 +27,13 @@ const (
 type Task struct {
 	ID          int64
 	BoardID     int64
-	ColumnID    int64 // kept while archived or trashed, so the task can go back
 	Title       string
 	Description *string
 	DueDate     *time.Time // date only, stored as midnight UTC
 	Priority    *string
-	State       string
-	Position    int64 // top-to-bottom order inside the column
-	Version     int   // goes up on every edit, used to catch conflicting edits
+	Status      string // todo, in_progress or done
+	State       string // active, archived or trashed
+	Version     int    // goes up on every change, used to catch conflicting edits
 
 	ArchivedAt *time.Time
 	TrashedAt  *time.Time
@@ -37,21 +43,17 @@ type Task struct {
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
-
-	// IsOverdue is not stored, the service works it out on every read.
-	IsOverdue bool
 }
 
 // TaskFilter holds the query parameters of GET /boards/{id}/tasks.
 // Zero values mean "don't filter on this".
 type TaskFilter struct {
 	State      string
+	Status     string
 	Query      string
-	ColumnID   int64
 	Priorities []string
 	DueFrom    *time.Time
 	DueTo      *time.Time
-	Overdue    bool
 	Limit      int
 	Cursor     string
 }
@@ -62,12 +64,14 @@ type TaskPage struct {
 	NextCursor *string
 }
 
-// TaskUpdate is a PATCH request. For the fields that can be cleared, the
-// *Set flag tells "sent as null" (clear it) apart from "not sent" (keep it).
+// TaskUpdate is a PATCH request. A nil Title or Status means "keep it". For
+// the fields that can be cleared, the *Set flag tells "sent as null" (clear
+// it) apart from "not sent" (keep it).
 type TaskUpdate struct {
 	Version int
 
-	Title *string
+	Title  *string
+	Status *string
 
 	DescriptionSet bool
 	Description    *string

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -21,8 +20,7 @@ func newTestService(t *testing.T) *service {
 	return s
 }
 
-// newBoard creates a board and returns it with its three columns.
-func newBoard(t *testing.T, s *service) model.BoardDetails {
+func newBoard(t *testing.T, s *service) model.Board {
 	t.Helper()
 	board, err := s.CreateBoard(ctx, "Website")
 	if err != nil {
@@ -31,9 +29,9 @@ func newBoard(t *testing.T, s *service) model.BoardDetails {
 	return board
 }
 
-func newTask(t *testing.T, s *service, board model.BoardDetails, column int, title string) model.Task {
+func newTask(t *testing.T, s *service, board model.Board, title string) model.Task {
 	t.Helper()
-	task, err := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: board.Columns[column].ID, Title: title})
+	task, err := s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: title})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +48,9 @@ func date(s string) *time.Time {
 func TestBoardRules(t *testing.T) {
 	s := newTestService(t)
 
-	// Name is trimmed and gets the three fixed columns.
+	// The name is trimmed.
 	board, err := s.CreateBoard(ctx, "  Website  ")
-	if err != nil || board.Name != "Website" || len(board.Columns) != 3 || board.Columns[2].Kind != model.ColumnDone {
+	if err != nil || board.Name != "Website" {
 		t.Fatalf("create: %+v %v", board, err)
 	}
 
@@ -64,73 +62,56 @@ func TestBoardRules(t *testing.T) {
 		}
 	}
 
-	// Delete needs the exact name and removes the tasks too.
-	task := newTask(t, s, board, 0, "Task")
-	if err := s.DeleteBoard(ctx, board.ID, "website"); !errors.Is(err, ErrConfirmNameMismatch) {
-		t.Fatalf("wrong name: got %v", err)
+	// Rename keeps the same rules.
+	renamed, err := s.RenameBoard(ctx, board.ID, "Site")
+	if err != nil || renamed.Name != "Site" {
+		t.Fatalf("rename: %+v %v", renamed, err)
 	}
-	if err := s.DeleteBoard(ctx, board.ID, "Website"); err != nil {
+
+	// Delete removes the board and its tasks.
+	task := newTask(t, s, board, "Task")
+	if err := s.DeleteBoard(ctx, board.ID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.GetBoard(ctx, board.ID); !errors.Is(err, repository.ErrBoardNotFound) {
+		t.Fatalf("board should be gone, got %v", err)
 	}
 	if _, err := s.GetTask(ctx, task.ID); !errors.Is(err, repository.ErrTaskNotFound) {
 		t.Fatalf("task should be gone, got %v", err)
 	}
 }
 
-func TestBoardListNewestFirst(t *testing.T) {
-	s := newTestService(t)
-	first := newBoard(t, s)
-	second := newBoard(t, s)
-
-	// Working on the first board makes it the most recent one.
-	s.now = func() time.Time { return time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC) }
-	newTask(t, s, first, 0, "Task")
-
-	boards, _ := s.ListBoards(ctx)
-	if boards[0].ID != first.ID || boards[1].ID != second.ID {
-		t.Fatalf("wrong order: %+v", boards)
-	}
-}
-
-func TestCreateTaskGoesToBottom(t *testing.T) {
+func TestCreateTask(t *testing.T) {
 	s := newTestService(t)
 	board := newBoard(t, s)
 
-	a := newTask(t, s, board, 0, "A")
-	b := newTask(t, s, board, 0, "B")
-	if a.Position != 1024 || b.Position != 2048 || a.Version != 1 || a.State != model.StateActive {
-		t.Fatalf("got %+v and %+v", a, b)
+	// Without a status a task starts in todo.
+	task := newTask(t, s, board, "  Write docs  ")
+	if task.Title != "Write docs" || task.Status != model.StatusTodo || task.State != model.StateActive || task.Version != 1 {
+		t.Fatalf("got %+v", task)
 	}
 
 	// All invalid fields are reported together.
-	_, err := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: 999, Title: " ", Priority: ptr("urgent")})
+	_, err := s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: " ", Status: "blocked", Priority: ptr("urgent")})
 	var v *ValidationError
 	if !errors.As(err, &v) || len(v.Fields) != 3 {
 		t.Fatalf("want 3 field errors, got %v", err)
 	}
-}
 
-func TestOverdue(t *testing.T) {
-	s := newTestService(t)
-	board := newBoard(t, s)
-
-	late, _ := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: board.Columns[0].ID, Title: "Late", DueDate: date("2026-06-14")})
-	today, _ := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: board.Columns[0].ID, Title: "Today", DueDate: date("2026-06-15")})
-	done, _ := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: board.Columns[2].ID, Title: "Done", DueDate: date("2026-06-01")})
-
-	if !late.IsOverdue || today.IsOverdue || done.IsOverdue {
-		t.Fatalf("overdue: late=%v today=%v done=%v", late.IsOverdue, today.IsOverdue, done.IsOverdue)
+	// Unknown board.
+	if _, err := s.CreateTask(ctx, model.Task{BoardID: 99, Title: "x"}); !errors.Is(err, repository.ErrBoardNotFound) {
+		t.Fatalf("unknown board: got %v", err)
 	}
 }
 
 func TestUpdateTask(t *testing.T) {
 	s := newTestService(t)
 	board := newBoard(t, s)
-	task, _ := s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: board.Columns[0].ID, Title: "Old", Priority: ptr("high")})
+	task, _ := s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: "Old", Priority: ptr("high")})
 
-	// Change the title and clear the priority.
-	updated, err := s.UpdateTask(ctx, task.ID, model.TaskUpdate{Version: 1, Title: ptr("New"), PrioritySet: true})
-	if err != nil || updated.Title != "New" || updated.Priority != nil || updated.Version != 2 {
+	// Change the title and status and clear the priority.
+	updated, err := s.UpdateTask(ctx, task.ID, model.TaskUpdate{Version: 1, Title: ptr("New"), Status: ptr(model.StatusInProgress), PrioritySet: true})
+	if err != nil || updated.Title != "New" || updated.Status != model.StatusInProgress || updated.Priority != nil || updated.Version != 2 {
 		t.Fatalf("update: %+v %v", updated, err)
 	}
 
@@ -148,84 +129,10 @@ func TestUpdateTask(t *testing.T) {
 	}
 }
 
-func TestMoveTask(t *testing.T) {
-	s := newTestService(t)
-	board := newBoard(t, s)
-	todo, doing := board.Columns[0].ID, board.Columns[1].ID
-	a := newTask(t, s, board, 0, "A")
-	b := newTask(t, s, board, 0, "B")
-	c := newTask(t, s, board, 0, "C")
-
-	order := func(column int64) []string {
-		page, _ := s.ListTasks(ctx, board.ID, model.TaskFilter{State: model.StateActive, ColumnID: column, Limit: 50})
-		var titles []string
-		for _, task := range page.Items {
-			titles = append(titles, task.Title)
-		}
-		return titles
-	}
-
-	// Reorder: C goes above A.
-	if _, err := s.MoveTask(ctx, c.ID, todo, &a.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := order(todo); len(got) != 3 || got[0] != "C" || got[1] != "A" || got[2] != "B" {
-		t.Fatalf("after reorder: %v", got)
-	}
-
-	// Move: A goes to the bottom of In Progress.
-	moved, err := s.MoveTask(ctx, a.ID, doing, nil)
-	if err != nil || moved.ColumnID != doing {
-		t.Fatalf("move: %+v %v", moved, err)
-	}
-	if got := order(todo); len(got) != 2 || got[0] != "C" || got[1] != "B" {
-		t.Fatalf("todo after move: %v", got)
-	}
-
-	// before_task_id must be in the target column and not the task itself.
-	var v *ValidationError
-	if _, err := s.MoveTask(ctx, b.ID, doing, &c.ID); !errors.As(err, &v) {
-		t.Fatalf("before task in other column: got %v", err)
-	}
-	if _, err := s.MoveTask(ctx, b.ID, todo, &b.ID); !errors.As(err, &v) {
-		t.Fatalf("before itself: got %v", err)
-	}
-}
-
-func TestConcurrentMoves(t *testing.T) {
-	s := newTestService(t)
-	board := newBoard(t, s)
-	var tasks []model.Task
-	for i := 0; i < 20; i++ {
-		tasks = append(tasks, newTask(t, s, board, 0, "Task"))
-	}
-
-	// 20 moves at the same time: none may be lost or duplicated (US-19).
-	var wg sync.WaitGroup
-	for _, task := range tasks {
-		wg.Add(1)
-		go func(id int64) {
-			defer wg.Done()
-			s.MoveTask(ctx, id, board.Columns[1].ID, nil)
-		}(task.ID)
-	}
-	wg.Wait()
-
-	page, _ := s.ListTasks(ctx, board.ID, model.TaskFilter{State: model.StateActive, ColumnID: board.Columns[1].ID, Limit: 50})
-	positions := map[int64]bool{}
-	for _, task := range page.Items {
-		positions[task.Position] = true
-	}
-	if len(page.Items) != 20 || len(positions) != 20 {
-		t.Fatalf("got %d tasks with %d different positions", len(page.Items), len(positions))
-	}
-}
-
 func TestArchiveAndTrash(t *testing.T) {
 	s := newTestService(t)
 	board := newBoard(t, s)
-	task := newTask(t, s, board, 0, "Task")
-	newTask(t, s, board, 0, "Other")
+	task := newTask(t, s, board, "Task")
 
 	steps := []struct {
 		name   string
@@ -246,9 +153,8 @@ func TestArchiveAndTrash(t *testing.T) {
 		}
 	}
 
-	// Coming back to the board puts the task at the bottom of its column.
 	got, _ := s.GetTask(ctx, task.ID)
-	if got.Position != 3072 || got.ArchivedAt != nil || got.TrashedAt != nil {
+	if got.ArchivedAt != nil || got.TrashedAt != nil || got.Version != 7 {
 		t.Fatalf("after restore: %+v", got)
 	}
 
@@ -264,9 +170,9 @@ func TestArchiveAndTrash(t *testing.T) {
 func TestDeleteAndEmptyTrash(t *testing.T) {
 	s := newTestService(t)
 	board := newBoard(t, s)
-	a := newTask(t, s, board, 0, "A")
-	b := newTask(t, s, board, 0, "B")
-	c := newTask(t, s, board, 0, "C")
+	a := newTask(t, s, board, "A")
+	b := newTask(t, s, board, "B")
+	c := newTask(t, s, board, "C")
 
 	// Only trashed tasks can be deleted for good.
 	if err := s.DeleteTask(ctx, a.ID); !errors.Is(err, ErrTaskNotTrashed) {
@@ -283,10 +189,6 @@ func TestDeleteAndEmptyTrash(t *testing.T) {
 	if err != nil || count != 1 {
 		t.Fatalf("empty trash: %d %v", count, err)
 	}
-	details, _ := s.GetBoard(ctx, board.ID)
-	if details.Counts != (model.TaskCounts{Active: 1}) {
-		t.Fatalf("counts: %+v", details.Counts)
-	}
 	if _, err := s.GetTask(ctx, c.ID); err != nil {
 		t.Fatalf("active task should stay: %v", err)
 	}
@@ -295,10 +197,9 @@ func TestDeleteAndEmptyTrash(t *testing.T) {
 func TestListFiltersAndPaging(t *testing.T) {
 	s := newTestService(t)
 	board := newBoard(t, s)
-	col := board.Columns[0].ID
-	s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: col, Title: "Fix login bug", Priority: ptr("high"), DueDate: date("2026-06-01")})
-	s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: col, Title: "Write docs", Description: ptr("About the LOGIN page"), Priority: ptr("low")})
-	s.CreateTask(ctx, model.Task{BoardID: board.ID, ColumnID: col, Title: "Release", DueDate: date("2026-07-01")})
+	s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: "Release", Status: model.StatusDone, DueDate: date("2026-07-01")})
+	s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: "Fix login bug", Priority: ptr("high"), DueDate: date("2026-06-01")})
+	s.CreateTask(ctx, model.Task{BoardID: board.ID, Title: "Write docs", Status: model.StatusInProgress, Description: ptr("About the LOGIN page"), Priority: ptr("low")})
 
 	tests := []struct {
 		name   string
@@ -306,10 +207,10 @@ func TestListFiltersAndPaging(t *testing.T) {
 		want   int
 	}{
 		{"all", model.TaskFilter{}, 3},
+		{"status", model.TaskFilter{Status: model.StatusDone}, 1},
 		{"search title and description", model.TaskFilter{Query: "login"}, 2},
 		{"priority", model.TaskFilter{Priorities: []string{"high", "low"}}, 2},
 		{"due range", model.TaskFilter{DueFrom: date("2026-06-10"), DueTo: date("2026-07-31")}, 1},
-		{"overdue", model.TaskFilter{Overdue: true}, 1},
 		{"archived", model.TaskFilter{State: model.StateArchived}, 0},
 	}
 	for _, tc := range tests {
@@ -325,6 +226,12 @@ func TestListFiltersAndPaging(t *testing.T) {
 		})
 	}
 
+	// The board view goes todo, in progress, done.
+	all, _ := s.ListTasks(ctx, board.ID, model.TaskFilter{State: model.StateActive, Limit: 50})
+	if all.Items[0].Title != "Fix login bug" || all.Items[1].Title != "Write docs" || all.Items[2].Title != "Release" {
+		t.Fatalf("wrong order: %v, %v, %v", all.Items[0].Title, all.Items[1].Title, all.Items[2].Title)
+	}
+
 	// Two pages of two and one.
 	first, _ := s.ListTasks(ctx, board.ID, model.TaskFilter{State: model.StateActive, Limit: 2})
 	if len(first.Items) != 2 || first.NextCursor == nil {
@@ -336,7 +243,7 @@ func TestListFiltersAndPaging(t *testing.T) {
 	}
 
 	// Bad filter values are all reported.
-	_, err := s.ListTasks(ctx, board.ID, model.TaskFilter{State: "deleted", Limit: 0, DueFrom: date("2026-02-01"), DueTo: date("2026-01-01")})
+	_, err := s.ListTasks(ctx, board.ID, model.TaskFilter{State: "deleted", Status: "blocked", Limit: 0})
 	var v *ValidationError
 	if !errors.As(err, &v) || len(v.Fields) != 3 {
 		t.Fatalf("want 3 field errors, got %v", err)

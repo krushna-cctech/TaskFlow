@@ -14,17 +14,16 @@ import (
 type Service interface {
 	// Boards
 	ListBoards(ctx context.Context) ([]model.Board, error)
-	CreateBoard(ctx context.Context, name string) (model.BoardDetails, error)
-	GetBoard(ctx context.Context, id int64) (model.BoardDetails, error)
-	RenameBoard(ctx context.Context, id int64, name string) (model.BoardDetails, error)
-	DeleteBoard(ctx context.Context, id int64, confirmName string) error
+	CreateBoard(ctx context.Context, name string) (model.Board, error)
+	GetBoard(ctx context.Context, id int64) (model.Board, error)
+	RenameBoard(ctx context.Context, id int64, name string) (model.Board, error)
+	DeleteBoard(ctx context.Context, id int64) error
 
 	// Tasks
 	ListTasks(ctx context.Context, boardID int64, filter model.TaskFilter) (model.TaskPage, error)
 	CreateTask(ctx context.Context, task model.Task) (model.Task, error)
 	GetTask(ctx context.Context, id int64) (model.Task, error)
 	UpdateTask(ctx context.Context, id int64, update model.TaskUpdate) (model.Task, error)
-	MoveTask(ctx context.Context, id, columnID int64, beforeTaskID *int64) (model.Task, error)
 
 	// Archive and trash
 	ArchiveTask(ctx context.Context, id int64) (model.Task, error)
@@ -38,7 +37,7 @@ type Service interface {
 type service struct {
 	// mtx makes every change one step: reads take RLock, changes take Lock.
 	// The repositories lock each map call; this lock covers changes that
-	// read, check and then write (version check, moving tasks, cascades).
+	// read, check and then write (version check, deleting a whole board).
 	mtx    sync.RWMutex
 	boards repository.BoardRepository
 	tasks  repository.TaskRepository
@@ -52,21 +51,4 @@ func NewService(boards repository.BoardRepository, tasks repository.TaskReposito
 // timestamp is "now" in UTC, without fractions of a second (MySQL datetime).
 func (s *service) timestamp() time.Time {
 	return s.now().UTC().Truncate(time.Second)
-}
-
-// today is midnight UTC of the current day, used for the overdue check.
-func (s *service) today() time.Time {
-	return s.now().UTC().Truncate(24 * time.Hour)
-}
-
-// touchBoard bumps the board's updated_at, so the board list shows the most
-// recently worked-on board first (US-02).
-func (s *service) touchBoard(boardID int64, now time.Time) error {
-	board, err := s.boards.GetOne(boardID)
-	if err != nil {
-		return err
-	}
-	board.UpdatedAt = now
-	_, err = s.boards.Update(board)
-	return err
 }

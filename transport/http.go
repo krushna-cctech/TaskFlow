@@ -14,8 +14,8 @@ import (
 	api "github.com/krushna-cctech/TaskFlow/internal/api/generated"
 )
 
-// MakeHTTPHandler connects every route of swagger.yaml to its endpoint,
-// with a decoder (HTTP -> request struct) and an encoder (result -> JSON).
+// MakeHTTPHandler connects every route to its endpoint, with a decoder
+// (HTTP -> request struct) and an encoder (result -> JSON).
 func MakeHTTPHandler(e endpoint.Endpoints, logger log.Logger) http.Handler {
 	options := []httptransport.ServerOption{
 		httptransport.ServerErrorHandler(transport.NewLogErrorHandler(logger)),
@@ -49,14 +49,13 @@ func MakeHTTPHandler(e endpoint.Endpoints, logger log.Logger) http.Handler {
 	r.Path(v1 + "/boards").Methods(http.MethodPost).Handler(server(e.CreateBoard, decodeCreateBoardRequest, encodeCreatedBoard))
 	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodGet).Handler(server(e.GetBoard, decodeIDRequest("boardId"), encodeBoard))
 	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodPatch).Handler(server(e.RenameBoard, decodeRenameBoardRequest, encodeBoard))
-	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodDelete).Handler(server(e.DeleteBoard, decodeDeleteBoardRequest, encodeNoContent))
+	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodDelete).Handler(server(e.DeleteBoard, decodeIDRequest("boardId"), encodeNoContent))
 
 	// Tasks
 	r.Path(v1 + "/boards/{boardId}/tasks").Methods(http.MethodGet).Handler(server(e.ListTasks, decodeListTasksRequest, encodeTaskPage))
 	r.Path(v1 + "/boards/{boardId}/tasks").Methods(http.MethodPost).Handler(server(e.CreateTask, decodeCreateTaskRequest, encodeCreatedTask))
 	r.Path(v1 + "/tasks/{taskId}").Methods(http.MethodGet).Handler(server(e.GetTask, decodeIDRequest("taskId"), encodeTask))
 	r.Path(v1 + "/tasks/{taskId}").Methods(http.MethodPatch).Handler(server(e.UpdateTask, decodeUpdateTaskRequest, encodeTask))
-	r.Path(v1 + "/tasks/{taskId}/move").Methods(http.MethodPost).Handler(server(e.MoveTask, decodeMoveTaskRequest, encodeTask))
 
 	// Archive and trash
 	r.Path(v1 + "/tasks/{taskId}/archive").Methods(http.MethodPost).Handler(server(e.ArchiveTask, decodeIDRequest("taskId"), encodeTask))

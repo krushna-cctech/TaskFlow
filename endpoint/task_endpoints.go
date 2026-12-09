@@ -23,12 +23,6 @@ type UpdateTaskRequest struct {
 	Update model.TaskUpdate
 }
 
-type MoveTaskRequest struct {
-	ID           int64
-	ColumnID     int64
-	BeforeTaskID *int64 // nil = bottom of the column
-}
-
 func MakeListTasksEndpoint(s service.Service) endpoint.Endpoint {
 	return func(ctx context.Context, request interface{}) (interface{}, error) {
 		req := request.(ListTasksRequest)
@@ -54,13 +48,6 @@ func MakeUpdateTaskEndpoint(s service.Service) endpoint.Endpoint {
 	return func(ctx context.Context, request interface{}) (interface{}, error) {
 		req := request.(UpdateTaskRequest)
 		return s.UpdateTask(ctx, req.ID, req.Update)
-	}
-}
-
-func MakeMoveTaskEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(MoveTaskRequest)
-		return s.MoveTask(ctx, req.ID, req.ColumnID, req.BeforeTaskID)
 	}
 }
 

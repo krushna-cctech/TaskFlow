@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-
-	openapi_types "github.com/oapi-codegen/runtime/types"
+	"time"
 
 	"github.com/krushna-cctech/TaskFlow/endpoint"
 	api "github.com/krushna-cctech/TaskFlow/internal/api/generated"
@@ -18,8 +17,8 @@ import (
 
 // ---------- Boards ----------
 
-// boardList is the body of GET /boards. The swagger defines it inline, so
-// there is no generated type for it.
+// A board is sent as the generated BoardSummary: id, name, created_at and
+// updated_at. boardList is the body of GET /boards.
 type boardList struct {
 	Items []api.BoardSummary `json:"items"`
 }
@@ -28,19 +27,19 @@ func encodeBoardList(_ context.Context, w http.ResponseWriter, response interfac
 	boards := response.([]model.Board)
 	body := boardList{Items: make([]api.BoardSummary, len(boards))}
 	for i, b := range boards {
-		body.Items[i] = api.BoardSummary{Id: b.ID, Name: b.Name, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
+		body.Items[i] = boardToAPI(b)
 	}
 	return writeJSON(w, http.StatusOK, body)
 }
 
 func encodeBoard(_ context.Context, w http.ResponseWriter, response interface{}) error {
-	return writeJSON(w, http.StatusOK, boardToAPI(response.(model.BoardDetails)))
+	return writeJSON(w, http.StatusOK, boardToAPI(response.(model.Board)))
 }
 
 // encodeCreatedBoard answers 201 with a Location header pointing at the
 // new board.
 func encodeCreatedBoard(_ context.Context, w http.ResponseWriter, response interface{}) error {
-	board := response.(model.BoardDetails)
+	board := response.(model.Board)
 	w.Header().Set("Location", fmt.Sprintf("/api/v1/boards/%d", board.ID))
 	return writeJSON(w, http.StatusCreated, boardToAPI(board))
 }
@@ -50,24 +49,34 @@ func encodeEmptyTrash(_ context.Context, w http.ResponseWriter, response interfa
 	return writeJSON(w, http.StatusOK, api.EmptyTrashResponse{DeletedCount: result.DeletedCount})
 }
 
-func boardToAPI(b model.BoardDetails) api.Board {
-	out := api.Board{
-		Id:        b.ID,
-		Name:      b.Name,
-		Columns:   make([]api.Column, len(b.Columns)),
-		CreatedAt: b.CreatedAt,
-		UpdatedAt: b.UpdatedAt,
-	}
-	for i, c := range b.Columns {
-		out.Columns[i] = api.Column{Id: c.ID, Kind: api.ColumnKind(c.Kind), Name: c.Name, Position: c.Position}
-	}
-	out.TaskCounts.Active = b.Counts.Active
-	out.TaskCounts.Archived = b.Counts.Archived
-	out.TaskCounts.Trashed = b.Counts.Trashed
-	return out
+func boardToAPI(b model.Board) api.BoardSummary {
+	return api.BoardSummary{Id: b.ID, Name: b.Name, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
 }
 
 // ---------- Tasks ----------
+
+// taskResponse is the JSON shape of a task. Nullable fields are always
+// sent, as null when they are not set.
+type taskResponse struct {
+	ID          int64      `json:"id"`
+	BoardID     int64      `json:"board_id"`
+	Title       string     `json:"title"`
+	Description *string    `json:"description"`
+	DueDate     *string    `json:"due_date"`
+	Priority    *string    `json:"priority"`
+	Status      string     `json:"status"`
+	State       string     `json:"state"`
+	ArchivedAt  *time.Time `json:"archived_at"`
+	TrashedAt   *time.Time `json:"trashed_at"`
+	Version     int        `json:"version"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type taskPage struct {
+	Items      []taskResponse `json:"items"`
+	NextCursor *string        `json:"next_cursor"`
+}
 
 func encodeTask(_ context.Context, w http.ResponseWriter, response interface{}) error {
 	return writeJSON(w, http.StatusOK, taskToAPI(response.(model.Task)))
@@ -82,27 +91,22 @@ func encodeCreatedTask(_ context.Context, w http.ResponseWriter, response interf
 
 func encodeTaskPage(_ context.Context, w http.ResponseWriter, response interface{}) error {
 	page := response.(model.TaskPage)
-	body := api.TaskPage{Items: make([]api.Task, len(page.Items)), NextCursor: page.NextCursor}
+	body := taskPage{Items: make([]taskResponse, len(page.Items)), NextCursor: page.NextCursor}
 	for i, t := range page.Items {
 		body.Items[i] = taskToAPI(t)
 	}
 	return writeJSON(w, http.StatusOK, body)
 }
 
-// taskToAPI turns our model into the generated type, so the JSON matches
-// swagger.yaml exactly.
-func taskToAPI(t model.Task) api.Task {
-	overdue := t.IsOverdue
-	out := api.Task{
-		Id:          t.ID,
-		BoardId:     t.BoardID,
-		ColumnId:    t.ColumnID,
+func taskToAPI(t model.Task) taskResponse {
+	out := taskResponse{
+		ID:          t.ID,
+		BoardID:     t.BoardID,
 		Title:       t.Title,
 		Description: t.Description,
-		Priority:    (*api.TaskPriority)(t.Priority),
-		State:       api.TaskState(t.State),
-		Position:    t.Position,
-		IsOverdue:   &overdue,
+		Priority:    t.Priority,
+		Status:      t.Status,
+		State:       t.State,
 		ArchivedAt:  t.ArchivedAt,
 		TrashedAt:   t.TrashedAt,
 		Version:     t.Version,
@@ -110,7 +114,8 @@ func taskToAPI(t model.Task) api.Task {
 		UpdatedAt:   t.UpdatedAt,
 	}
 	if t.DueDate != nil {
-		out.DueDate = &openapi_types.Date{Time: *t.DueDate}
+		date := t.DueDate.Format(dateLayout)
+		out.DueDate = &date
 	}
 	return out
 }
@@ -128,8 +133,18 @@ type fieldError = struct {
 	Message string `json:"message"`
 }
 
-// encodeError maps every error from the decoders and the service to the
-// status code and error code listed in swagger.yaml.
+// conflictResponse is the 409 body for an edit based on an old version: the
+// usual error plus the task as it is stored now.
+type conflictResponse struct {
+	Error struct {
+		Code    api.ErrorErrorCode `json:"code"`
+		Message string             `json:"message"`
+	} `json:"error"`
+	Current taskResponse `json:"current"`
+}
+
+// encodeError maps every error from the decoders and the service to a status
+// code and an error code.
 func encodeError(_ context.Context, err error, w http.ResponseWriter) {
 	var (
 		validation *service.ValidationError
@@ -139,11 +154,10 @@ func encodeError(_ context.Context, err error, w http.ResponseWriter) {
 	switch {
 	// 409 with the latest task, so the client can show what changed.
 	case errors.As(err, &conflict):
-		var body api.TaskConflictError
-		current := taskToAPI(conflict.Current)
-		body.Current = &current
-		body.Error.Code = api.TaskConflictErrorErrorCodeVersionConflict
+		var body conflictResponse
+		body.Error.Code = api.ErrorErrorCodeVersionConflict
 		body.Error.Message = "This task was changed by someone else."
+		body.Current = taskToAPI(conflict.Current)
 		_ = writeJSON(w, http.StatusConflict, body)
 
 	// 422 with one entry per invalid field.
@@ -162,8 +176,6 @@ func encodeError(_ context.Context, err error, w http.ResponseWriter) {
 		writeError(w, http.StatusNotFound, api.ErrorErrorCodeNotFound, "Board not found.", nil)
 	case errors.Is(err, repository.ErrTaskNotFound):
 		writeError(w, http.StatusNotFound, api.ErrorErrorCodeNotFound, "Task not found.", nil)
-	case errors.Is(err, service.ErrConfirmNameMismatch):
-		writeError(w, http.StatusUnprocessableEntity, api.ErrorErrorCodeConfirmNameMismatch, "The typed name does not match the board name.", nil)
 	case errors.Is(err, service.ErrTaskNotActive):
 		writeError(w, http.StatusConflict, api.ErrorErrorCodeTaskNotActive, "Archived and trashed tasks are read-only.", nil)
 	case errors.Is(err, service.ErrTaskNotTrashed):

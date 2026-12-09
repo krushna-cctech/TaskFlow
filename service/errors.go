@@ -7,10 +7,9 @@ import (
 	"github.com/krushna-cctech/TaskFlow/model"
 )
 
-// Errors the service can return. The transport turns each one into the
-// status code and error code listed in swagger.yaml.
+// Errors the service can return. The transport turns each one into a status
+// code and an error code.
 var (
-	ErrConfirmNameMismatch    = errors.New("the typed name does not match the board name")
 	ErrTaskNotActive          = errors.New("archived and trashed tasks are read-only")
 	ErrTaskNotTrashed         = errors.New("only tasks in the trash can be permanently deleted")
 	ErrInvalidStateTransition = errors.New("the task is not in a state that allows this action")

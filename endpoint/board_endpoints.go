@@ -14,11 +14,6 @@ type BoardNameRequest struct {
 	Name string
 }
 
-type DeleteBoardRequest struct {
-	ID          int64
-	ConfirmName string
-}
-
 type EmptyTrashResponse struct {
 	DeletedCount int
 }
@@ -52,8 +47,8 @@ func MakeRenameBoardEndpoint(s service.Service) endpoint.Endpoint {
 
 func MakeDeleteBoardEndpoint(s service.Service) endpoint.Endpoint {
 	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(DeleteBoardRequest)
-		return nil, s.DeleteBoard(ctx, req.ID, req.ConfirmName)
+		req := request.(IDRequest)
+		return nil, s.DeleteBoard(ctx, req.ID)
 	}
 }
 

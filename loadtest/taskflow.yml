@@ -72,10 +72,6 @@ scenarios:
           capture:
             - json: "$.id"
               as: boardId
-            - json: "$.columns[0].id"
-              as: todoColumn
-            - json: "$.columns[1].id"
-              as: doingColumn
           expect:
             - statusCode: 201
 
@@ -89,7 +85,6 @@ scenarios:
       - post:
           url: "/api/v1/boards/{{ boardId }}/tasks"
           json:
-            column_id: "{{ todoColumn }}"
             title: "Write release notes"
             priority: "high"
             due_date: "2030-01-15"
@@ -104,7 +99,6 @@ scenarios:
       - post:
           url: "/api/v1/boards/{{ boardId }}/tasks"
           json:
-            column_id: "{{ todoColumn }}"
             title: "Tag the release"
           capture:
             - json: "$.id"
@@ -130,10 +124,11 @@ scenarios:
           expect:
             - statusCode: 200
 
-      - post:
-          url: "/api/v1/tasks/{{ secondTaskId }}/move"
+      - patch:
+          url: "/api/v1/tasks/{{ secondTaskId }}"
           json:
-            column_id: "{{ doingColumn }}"
+            version: 1
+            status: "in_progress"
           expect:
             - statusCode: 200
 
@@ -176,7 +171,7 @@ scenarios:
           expect:
             - statusCode: 200
       - delete:
-          url: "/api/v1/boards/{{ boardId }}?confirm_name=Load%20test%20board%20renamed"
+          url: "/api/v1/boards/{{ boardId }}"
           expect:
             - statusCode: 204
 
@@ -191,14 +186,11 @@ scenarios:
           capture:
             - json: "$.id"
               as: boardId
-            - json: "$.columns[0].id"
-              as: todoColumn
           expect:
             - statusCode: 201
       - post:
           url: "/api/v1/boards/{{ boardId }}/tasks"
           json:
-            column_id: "{{ todoColumn }}"
             title: "Something to read"
           expect:
             - statusCode: 201
@@ -217,6 +209,6 @@ scenarios:
                 - statusCode: 200
         count: 5
       - delete:
-          url: "/api/v1/boards/{{ boardId }}?confirm_name=Read%20only%20board"
+          url: "/api/v1/boards/{{ boardId }}"
           expect:
             - statusCode: 204

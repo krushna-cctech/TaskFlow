@@ -30,18 +30,6 @@ func checkBoardName(name string) (string, error) {
 	return name, v.Err()
 }
 
-// checkConfirmName checks the name typed in the delete-board dialog.
-func checkConfirmName(name string) error {
-	var v ValidationError
-	switch {
-	case name == "":
-		v.Add("confirm_name", "confirm_name is required.")
-	case utf8.RuneCountInString(name) > maxBoardName:
-		v.Add("confirm_name", "confirm_name must be at most 100 characters.")
-	}
-	return v.Err()
-}
-
 // checkTitle trims the title, records a problem if there is one, and returns
 // the trimmed title.
 func checkTitle(v *ValidationError, title string) string {
@@ -67,24 +55,34 @@ func checkPriority(v *ValidationError, priority *string) {
 	}
 }
 
+func checkStatus(v *ValidationError, status string) {
+	if !validStatus(status) {
+		v.Add("status", "Status must be todo, in_progress or done.")
+	}
+}
+
 func validPriority(p string) bool {
 	return p == model.PriorityLow || p == model.PriorityMedium || p == model.PriorityHigh
 }
 
+func validStatus(s string) bool {
+	return s == model.StatusTodo || s == model.StatusInProgress || s == model.StatusDone
+}
+
 // checkFilter validates the task list query and returns the offset the
 // cursor points to. The cursor is simply the number of tasks to skip.
-func checkFilter(f model.TaskFilter, columns []model.Column) (offset int, err error) {
+func checkFilter(f model.TaskFilter) (offset int, err error) {
 	var v ValidationError
 	switch f.State {
 	case model.StateActive, model.StateArchived, model.StateTrashed:
 	default:
 		v.Add("state", "State must be active, archived or trashed.")
 	}
+	if f.Status != "" {
+		checkStatus(&v, f.Status)
+	}
 	if utf8.RuneCountInString(f.Query) > maxQuery {
 		v.Add("q", "Search text must be at most 200 characters.")
-	}
-	if f.ColumnID != 0 && findColumn(columns, f.ColumnID) == nil {
-		v.Add("column_id", "Column does not belong to this board.")
 	}
 	for _, p := range f.Priorities {
 		if !validPriority(p) {

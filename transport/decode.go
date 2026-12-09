@@ -57,15 +57,6 @@ func decodeRenameBoardRequest(_ context.Context, r *http.Request) (interface{}, 
 	return endpoint.BoardNameRequest{ID: id, Name: body.Name}, nil
 }
 
-// decodeDeleteBoardRequest reads ?confirm_name=, the name the user typed.
-func decodeDeleteBoardRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	id, err := pathID(r, "boardId")
-	if err != nil {
-		return nil, err
-	}
-	return endpoint.DeleteBoardRequest{ID: id, ConfirmName: r.URL.Query().Get("confirm_name")}, nil
-}
-
 // ---------- Tasks ----------
 
 // decodeListTasksRequest turns the query string into a TaskFilter. Values
@@ -80,6 +71,7 @@ func decodeListTasksRequest(_ context.Context, r *http.Request) (interface{}, er
 	q := r.URL.Query()
 	f := model.TaskFilter{
 		State:      model.StateActive, // the board view is the default
+		Status:     q.Get("status"),
 		Query:      q.Get("q"),
 		Priorities: q["priority"],
 		Limit:      defaultLimit,
@@ -90,26 +82,12 @@ func decodeListTasksRequest(_ context.Context, r *http.Request) (interface{}, er
 	}
 
 	var v service.ValidationError
-	if s := q.Get("column_id"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err != nil || n < 1 {
-			v.Add("column_id", "column_id must be a positive integer.")
-		}
-		f.ColumnID = n
-	}
 	if s := q.Get("limit"); s != "" {
 		n, err := strconv.Atoi(s)
 		if err != nil {
 			v.Add("limit", "Limit must be between 1 and 200.")
 		}
 		f.Limit = n
-	}
-	if s := q.Get("overdue"); s != "" {
-		b, err := strconv.ParseBool(s)
-		if err != nil {
-			v.Add("overdue", "overdue must be true or false.")
-		}
-		f.Overdue = b
 	}
 	f.DueFrom = queryDate(&v, q.Get("due_from"), "due_from")
 	f.DueTo = queryDate(&v, q.Get("due_to"), "due_to")
@@ -120,16 +98,15 @@ func decodeListTasksRequest(_ context.Context, r *http.Request) (interface{}, er
 }
 
 // decodeCreateTaskRequest reads the new task. due_date is read as a plain
-// string (not the generated date type) so a wrong date gives a 422 with a
-// clear message instead of a 400.
+// string so a wrong date gives a 422 with a clear message instead of a 400.
 func decodeCreateTaskRequest(_ context.Context, r *http.Request) (interface{}, error) {
 	boardID, err := pathID(r, "boardId")
 	if err != nil {
 		return nil, err
 	}
 	var body struct {
-		ColumnID    int64   `json:"column_id"`
 		Title       string  `json:"title"`
+		Status      string  `json:"status"`
 		Description *string `json:"description"`
 		DueDate     *string `json:"due_date"`
 		Priority    *string `json:"priority"`
@@ -140,8 +117,8 @@ func decodeCreateTaskRequest(_ context.Context, r *http.Request) (interface{}, e
 
 	task := model.Task{
 		BoardID:     boardID,
-		ColumnID:    body.ColumnID,
 		Title:       body.Title,
+		Status:      body.Status,
 		Description: body.Description,
 		Priority:    body.Priority,
 	}
@@ -171,7 +148,7 @@ func decodeUpdateTaskRequest(_ context.Context, r *http.Request) (interface{}, e
 	// A map accepts any key, so reject unknown fields by hand.
 	for key := range fields {
 		switch key {
-		case "version", "title", "description", "due_date", "priority":
+		case "version", "title", "status", "description", "due_date", "priority":
 		default:
 			return nil, ErrInvalidJSON
 		}
@@ -189,6 +166,7 @@ func decodeUpdateTaskRequest(_ context.Context, r *http.Request) (interface{}, e
 		v.Add("body", "Send at least one field to change besides version.")
 	}
 
+	// title and status can be changed but not removed.
 	if raw, ok := fields["title"]; ok {
 		if isNull(raw) {
 			v.Add("title", "Title can't be removed.")
@@ -196,6 +174,15 @@ func decodeUpdateTaskRequest(_ context.Context, r *http.Request) (interface{}, e
 			return nil, ErrInvalidJSON
 		}
 	}
+	if raw, ok := fields["status"]; ok {
+		if isNull(raw) {
+			v.Add("status", "Status can't be removed.")
+		} else if json.Unmarshal(raw, &u.Status) != nil {
+			return nil, ErrInvalidJSON
+		}
+	}
+
+	// description, priority and due_date are cleared with null.
 	if raw, ok := fields["description"]; ok {
 		u.DescriptionSet = true
 		if json.Unmarshal(raw, &u.Description) != nil {
@@ -223,18 +210,6 @@ func decodeUpdateTaskRequest(_ context.Context, r *http.Request) (interface{}, e
 		return nil, err
 	}
 	return endpoint.UpdateTaskRequest{ID: id, Update: u}, nil
-}
-
-func decodeMoveTaskRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	id, err := pathID(r, "taskId")
-	if err != nil {
-		return nil, err
-	}
-	var body api.MoveTaskRequest
-	if err := decodeBody(r, &body); err != nil {
-		return nil, err
-	}
-	return endpoint.MoveTaskRequest{ID: id, ColumnID: body.ColumnId, BeforeTaskID: body.BeforeTaskId}, nil
 }
 
 // ---------- Helpers ----------

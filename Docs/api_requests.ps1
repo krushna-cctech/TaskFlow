@@ -78,9 +78,6 @@ $board = Invoke-CurlRequest -Method POST -Path "/api/v1/boards" -ExpectedStatus 
     name = "Curl demo board"
 }
 $boardId = $board.id
-$todoColumnId = ($board.columns | Where-Object { $_.kind -eq "todo" }).id
-$inProgressColumnId = ($board.columns | Where-Object { $_.kind -eq "in_progress" }).id
-$doneColumnId = ($board.columns | Where-Object { $_.kind -eq "done" }).id
 
 Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId" | Out-Null
 Invoke-CurlRequest -Method PATCH -Path "/api/v1/boards/$boardId" -Body @{
@@ -89,14 +86,13 @@ Invoke-CurlRequest -Method PATCH -Path "/api/v1/boards/$boardId" -Body @{
 
 # Validation errors list every invalid field (422).
 Invoke-CurlRequest -Method POST -Path "/api/v1/boards/$boardId/tasks" -ExpectedStatus 422 -Body @{
-    column_id = $todoColumnId
-    title     = "   "
-    priority  = "urgent"
+    title    = "   "
+    status   = "blocked"
+    priority = "urgent"
 } | Out-Null
 
 # Create tasks (createTask), then list, search and filter them (listTasks), and get one (getTask).
 $task = Invoke-CurlRequest -Method POST -Path "/api/v1/boards/$boardId/tasks" -ExpectedStatus 201 -Body @{
-    column_id   = $todoColumnId
     title       = "Curl API task"
     description = "Created from the curl request collection"
     due_date    = "2030-01-15"
@@ -105,45 +101,29 @@ $task = Invoke-CurlRequest -Method POST -Path "/api/v1/boards/$boardId/tasks" -E
 $taskId = $task.id
 
 $secondTask = Invoke-CurlRequest -Method POST -Path "/api/v1/boards/$boardId/tasks" -ExpectedStatus 201 -Body @{
-    column_id = $todoColumnId
-    title     = "Task to move"
-    priority  = "medium"
+    title    = "Second task"
+    status   = "in_progress"
+    priority = "medium"
 }
 $secondTaskId = $secondTask.id
 
-$anchorTask = Invoke-CurlRequest -Method POST -Path "/api/v1/boards/$boardId/tasks" -ExpectedStatus 201 -Body @{
-    column_id = $inProgressColumnId
-    title     = "Move target"
-}
-$anchorTaskId = $anchorTask.id
-
 Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId/tasks" | Out-Null
-Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId/tasks?state=active&q=Curl&column_id=$todoColumnId&priority=high&due_from=2029-01-01&due_to=2031-01-01&limit=10" | Out-Null
+Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId/tasks?state=active&status=todo&q=Curl&priority=high&due_from=2029-01-01&due_to=2031-01-01&limit=10" | Out-Null
 Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId/tasks?priority=medium&priority=high&limit=1" | Out-Null
 Invoke-CurlRequest -Method GET -Path "/api/v1/tasks/$taskId" | Out-Null
 
-# Edit with the version from create (1). null clears a field (updateTask).
+# Edit with the version from create (1): move it to In Progress and clear the description (updateTask).
 Invoke-CurlRequest -Method PATCH -Path "/api/v1/tasks/$taskId" -Body @{
     version     = $task.version
     title       = "Updated curl API task"
+    status      = "in_progress"
     description = $null
-    priority    = "medium"
 } | Out-Null
 
 # The same old version again gives 409 with the latest task.
 Invoke-CurlRequest -Method PATCH -Path "/api/v1/tasks/$taskId" -ExpectedStatus 409 -Body @{
     version = $task.version
     title   = "This stale update should conflict"
-} | Out-Null
-
-# Move the second task into In Progress, directly above the anchor task, then to Done (moveTask).
-Invoke-CurlRequest -Method POST -Path "/api/v1/tasks/$secondTaskId/move" -Body @{
-    column_id      = $inProgressColumnId
-    before_task_id = $anchorTaskId
-} | Out-Null
-Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId/tasks?column_id=$inProgressColumnId" | Out-Null
-Invoke-CurlRequest -Method POST -Path "/api/v1/tasks/$secondTaskId/move" -Body @{
-    column_id = $doneColumnId
 } | Out-Null
 
 # Archive, unarchive, trash and restore the first task.
@@ -165,15 +145,13 @@ Invoke-CurlRequest -Method POST -Path "/api/v1/tasks/$taskId/trash" | Out-Null
 Invoke-CurlRequest -Method DELETE -Path "/api/v1/tasks/$taskId" -ExpectedStatus 204 | Out-Null
 Invoke-CurlRequest -Method GET -Path "/api/v1/tasks/$taskId" -ExpectedStatus 404 | Out-Null
 
-# Empty the remaining trash (emptyTrash) and check the board counts.
+# Empty the remaining trash (emptyTrash).
 Invoke-CurlRequest -Method POST -Path "/api/v1/tasks/$secondTaskId/trash" | Out-Null
 Invoke-CurlRequest -Method DELETE -Path "/api/v1/boards/$boardId/trash" | Out-Null
-Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId" | Out-Null
 
-# Deleting a board needs the exact board name (deleteBoard).
-Invoke-CurlRequest -Method DELETE -Path "/api/v1/boards/${boardId}?confirm_name=wrong%20name" -ExpectedStatus 422 | Out-Null
-Invoke-CurlRequest -Method DELETE -Path "/api/v1/boards/${boardId}?confirm_name=Curl%20demo%20board%20renamed" -ExpectedStatus 204 | Out-Null
+# Delete the board with all its tasks (deleteBoard).
+Invoke-CurlRequest -Method DELETE -Path "/api/v1/boards/$boardId" -ExpectedStatus 204 | Out-Null
 Invoke-CurlRequest -Method GET -Path "/api/v1/boards/$boardId" -ExpectedStatus 404 | Out-Null
 Invoke-CurlRequest -Method GET -Path "/api/v1/boards" | Out-Null
 
-Write-Host "`nFinished exercising all 17 Task Flow operations."
+Write-Host "`nFinished exercising all 16 Task Flow operations."
