@@ -15,6 +15,7 @@ type TaskRepository interface {
 	GetMany(boardID int64) ([]model.Task, error)
 	Update(task model.Task) (model.Task, error)
 	Delete(id int64) error
+	DeleteByBoard(boardID int64) error
 }
 
 // taskRepository keeps tasks in a map. Data is lost when the server stops.
@@ -30,6 +31,7 @@ func NewTaskRepository() TaskRepository {
 	}
 }
 
+// Create gives the task the next id (like AUTO_INCREMENT) and saves it.
 func (r *taskRepository) Create(task model.Task) (model.Task, error) {
 	r.mtx.Lock()
 	defer r.mtx.Unlock()
@@ -51,6 +53,7 @@ func (r *taskRepository) GetOne(id int64) (model.Task, error) {
 	return task, nil
 }
 
+// GetMany returns every task of a board, in any order.
 func (r *taskRepository) GetMany(boardID int64) ([]model.Task, error) {
 	r.mtx.RLock()
 	defer r.mtx.RUnlock()
@@ -83,5 +86,18 @@ func (r *taskRepository) Delete(id int64) error {
 		return ErrTaskNotFound
 	}
 	delete(r.tasks, id)
+	return nil
+}
+
+// DeleteByBoard removes all tasks of a board, used when the board is deleted.
+func (r *taskRepository) DeleteByBoard(boardID int64) error {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+
+	for id, t := range r.tasks {
+		if t.BoardID == boardID {
+			delete(r.tasks, id)
+		}
+	}
 	return nil
 }

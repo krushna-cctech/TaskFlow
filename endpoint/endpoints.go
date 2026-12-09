@@ -1,82 +1,63 @@
 package endpoint
 
 import (
-	"context"
-
 	"github.com/go-kit/kit/endpoint"
 
-	"github.com/krushna-cctech/TaskFlow/model"
 	"github.com/krushna-cctech/TaskFlow/service"
 )
 
+// Endpoints holds one go-kit endpoint per API operation. Every endpoint has
+// the same shape, func(ctx, request) (response, error), so the transport can
+// treat them all the same way.
 type Endpoints struct {
+	// Boards
+	ListBoards  endpoint.Endpoint
+	CreateBoard endpoint.Endpoint
+	GetBoard    endpoint.Endpoint
+	RenameBoard endpoint.Endpoint
+	DeleteBoard endpoint.Endpoint
+
+	// Tasks
+	ListTasks  endpoint.Endpoint
 	CreateTask endpoint.Endpoint
 	GetTask    endpoint.Endpoint
-	ListTasks  endpoint.Endpoint
 	UpdateTask endpoint.Endpoint
-	DeleteTask endpoint.Endpoint
+	MoveTask   endpoint.Endpoint
+
+	// Archive and trash
+	ArchiveTask   endpoint.Endpoint
+	UnarchiveTask endpoint.Endpoint
+	TrashTask     endpoint.Endpoint
+	RestoreTask   endpoint.Endpoint
+	DeleteTask    endpoint.Endpoint
+	EmptyTrash    endpoint.Endpoint
 }
 
+// MakeServerEndpoints wraps every service method in an endpoint.
 func MakeServerEndpoints(s service.Service) Endpoints {
 	return Endpoints{
+		ListBoards:  MakeListBoardsEndpoint(s),
+		CreateBoard: MakeCreateBoardEndpoint(s),
+		GetBoard:    MakeGetBoardEndpoint(s),
+		RenameBoard: MakeRenameBoardEndpoint(s),
+		DeleteBoard: MakeDeleteBoardEndpoint(s),
+
+		ListTasks:  MakeListTasksEndpoint(s),
 		CreateTask: MakeCreateTaskEndpoint(s),
 		GetTask:    MakeGetTaskEndpoint(s),
-		ListTasks:  MakeListTasksEndpoint(s),
 		UpdateTask: MakeUpdateTaskEndpoint(s),
-		DeleteTask: MakeDeleteTaskEndpoint(s),
+		MoveTask:   MakeMoveTaskEndpoint(s),
+
+		ArchiveTask:   MakeTaskActionEndpoint(s.ArchiveTask),
+		UnarchiveTask: MakeTaskActionEndpoint(s.UnarchiveTask),
+		TrashTask:     MakeTaskActionEndpoint(s.TrashTask),
+		RestoreTask:   MakeTaskActionEndpoint(s.RestoreTask),
+		DeleteTask:    MakeDeleteTaskEndpoint(s),
+		EmptyTrash:    MakeEmptyTrashEndpoint(s),
 	}
 }
 
-type CreateTaskRequest struct {
-	Task model.Task
-}
-
+// IDRequest is used by every request that only needs an id from the URL.
 type IDRequest struct {
 	ID int64
-}
-
-type ListTasksRequest struct {
-	BoardID  int64
-	ColumnID int64
-	Query    string
-}
-
-type UpdateTaskRequest struct {
-	ID     int64
-	Update model.TaskUpdate
-}
-
-func MakeCreateTaskEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(CreateTaskRequest)
-		return s.CreateTask(ctx, req.Task)
-	}
-}
-
-func MakeGetTaskEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(IDRequest)
-		return s.GetTask(ctx, req.ID)
-	}
-}
-
-func MakeListTasksEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(ListTasksRequest)
-		return s.ListTasks(ctx, req.BoardID, req.ColumnID, req.Query)
-	}
-}
-
-func MakeUpdateTaskEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(UpdateTaskRequest)
-		return s.UpdateTask(ctx, req.ID, req.Update)
-	}
-}
-
-func MakeDeleteTaskEndpoint(s service.Service) endpoint.Endpoint {
-	return func(ctx context.Context, request interface{}) (interface{}, error) {
-		req := request.(IDRequest)
-		return nil, s.DeleteTask(ctx, req.ID)
-	}
 }

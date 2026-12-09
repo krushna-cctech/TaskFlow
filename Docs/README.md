@@ -4,12 +4,11 @@ TaskFlow is a planned TODO management application with a Go REST API and
 MySQL persistence. Its end-user workflow is organized around a Kanban
 board with To Do, In Progress, and Done columns.
 
-> **Current status:** Five todo (task) endpoints are implemented in Go with
-> [go-kit](https://github.com/go-kit/kit) and an in-memory store: create, get
-> one, get many, update and delete. They work on one built-in board (id `1`)
-> with the columns To Do (`1`), In Progress (`2`) and Done (`3`). Restarting
-> the server clears all data. The other operations in `swagger.yaml` (boards,
-> move, archive, trash), MySQL persistence and the frontend are not
+> **Current status:** All 17 operations of `swagger.yaml` are implemented in
+> Go with [go-kit](https://github.com/go-kit/kit) and an in-memory store:
+> boards, tasks, moving and reordering, search and filters, cursor
+> pagination, archive and trash, and optimistic locking. Restarting the
+> server clears all data. MySQL persistence and the frontend are not
 > implemented yet.
 
 ## Table of contents
@@ -64,7 +63,7 @@ tool is currently configured in this repository.
 | `user_stories.md` | Prioritized end-user stories and acceptance criteria |
 | `swagger.yaml` | OpenAPI 3.0 contract of the v1 API (source of truth) |
 | `db_schema.dbml` | MySQL-oriented database design (source of future migrations) |
-| `api_requests.ps1` | `curl.exe` walkthrough of the five implemented endpoints |
+| `api_requests.ps1` | `curl.exe` walkthrough of all 17 operations |
 
 ### Running the API
 
@@ -76,19 +75,19 @@ go run . -http.addr :9090       # another port
 The server logs one line per request and stops gracefully on `SIGINT` /
 `SIGTERM`.
 
-For a Windows-friendly `curl.exe` walkthrough of the five endpoints, start the
+For a Windows-friendly `curl.exe` walkthrough of all 17 operations, start the
 server and run `.\Docs\api_requests.ps1` in PowerShell (set
 `TASKFLOW_API_BASE_URL` if the API is not on `http://localhost:8080`). The
-script creates and then deletes its own demo tasks.
+script creates and then deletes its own demo board and tasks.
 
 ### Project layout
 
 ```text
 main.go                    logger, wiring, http.Server, graceful shutdown
-model/task.go              Task, Column and TaskUpdate
-repository/                in-memory task storage (a map guarded by a mutex)
+model/                     Board, Column, Task and the filter/update types
+repository/                in-memory storage (maps guarded by a mutex)
 service/                   business rules, validation and errors
-endpoint/endpoints.go      go-kit endpoints and their request types
+endpoint/                  go-kit endpoints and their request types
 transport/                 routes, request decoding, response/error encoding
 internal/api/generated/    models generated from swagger.yaml (do not edit)
 ```
@@ -124,9 +123,9 @@ OpenAPI or generator-config changes.
 ### Load testing
 
 The load tests use [Artillery](https://www.artillery.io/) and live in
-`loadtest/taskflow.yml`. Each virtual user either goes through the whole life
-of a todo (create, get one, get many, update, delete) or creates one todo and
-reads it several times. Every request checks its status
+`loadtest/taskflow.yml`. Each virtual user either works through a whole board
+(create, rename, add and edit tasks, move, archive, trash, restore, delete) or
+just browses boards, so every endpoint is hit. Every request checks its status
 code, and a run fails if any user fails or the response times go over the
 limits set for that profile.
 
@@ -145,32 +144,32 @@ To test another server: `npx artillery run --environment load --target http://ho
 
 ## API design
 
-The server uses the `/api/v1` prefix. These routes are implemented (data is
-held in memory, `boardId` is always `1`):
+The server uses the `/api/v1` prefix. All routes below are implemented (data is
+held in memory):
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/boards/{boardId}/tasks` | Create a todo (`column_id` and `title` required) |
-| `GET` | `/api/v1/boards/{boardId}/tasks` | Get many todos, optional `?column_id=` and `?q=` search |
-| `GET` | `/api/v1/tasks/{taskId}` | Get one todo |
-| `PATCH` | `/api/v1/tasks/{taskId}` | Update a todo; send the current `version` (409 if it is old) |
-| `DELETE` | `/api/v1/tasks/{taskId}` | Delete a todo |
+| `GET`, `POST` | `/api/v1/boards` | List or create boards |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/boards/{boardId}` | View, rename, or delete a board (delete needs `?confirm_name=`) |
+| `GET`, `POST` | `/api/v1/boards/{boardId}/tasks` | List/search/filter (cursor pagination) or create tasks |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/tasks/{taskId}` | View, update (with `version`), or permanently delete a trashed task |
+| `POST` | `/api/v1/tasks/{taskId}/move` | Move or reorder a task |
+| `POST` | `/api/v1/tasks/{taskId}/archive`, `/unarchive`, `/trash`, `/restore` | Change a task's lifecycle state |
+| `DELETE` | `/api/v1/boards/{boardId}/trash` | Permanently delete all trashed tasks |
 | `GET` | `/health` | Check whether the API process is running |
-
-Until trash is implemented, `DELETE` removes the todo straight away, and the
-list returns every match in one page (`next_cursor` is always `null`).
 
 Errors always use the `{"error": {"code", "message", "details"}}` schema; see
 `swagger.yaml` for every status code. The v1 API is single-user and has no
-authentication, so do not expose it beyond local development. See
+authentication, so do not expose it beyond local development. Task removal
+first moves a task to trash; permanent deletion requires a trashed task. See
 [PRD.md](PRD.md) for the full product requirements.
 
 ## Data model
 
 `db_schema.dbml` describes the v1 MySQL model: boards, board columns and tasks
 (with state, ordering positions, optimistic-lock `version`). The in-memory
-repository in `repository/` mirrors the tasks table, and the service only talks
-to it through the `TaskRepository` interface, so a MySQL
+repositories in `repository/` mirror it, and the service only talks to them
+through the `BoardRepository` and `TaskRepository` interfaces, so a MySQL
 implementation can replace them; migrations are not written yet. Keep the DBML, OpenAPI document, Go model, and
 migrations consistent as they evolve.
 
@@ -200,8 +199,9 @@ for the board to work.
 
 ## Development status
 
-The five todo endpoints are implemented with an in-memory store and covered by
-HTTP tests in `transport/http_test.go`. SQL migrations, Docker
+All 17 operations are implemented with an in-memory store and covered by tests
+for the business rules (`service/service_test.go`) and the HTTP API
+(`transport/http_test.go`). SQL migrations, Docker
 configuration and a frontend do not exist yet.
 
 ## Roadmap

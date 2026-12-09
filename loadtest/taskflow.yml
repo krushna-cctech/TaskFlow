@@ -54,18 +54,42 @@ config:
         thresholds:
           - http.response_time.p99: 1000
 
-# The API has one built-in board (id 1) with columns 1 (To Do), 2 (In Progress)
-# and 3 (Done).
 scenarios:
-  # One user going through the whole life of a todo:
-  # create, get one, get many, update, delete.
-  - name: todo lifecycle
+  # One user working through a board from start to finish. Every endpoint
+  # of the API is called once.
+  - name: board lifecycle
     weight: 3
     flow:
+      - get:
+          url: "/health"
+          expect:
+            - statusCode: 200
+
       - post:
-          url: "/api/v1/boards/1/tasks"
+          url: "/api/v1/boards"
           json:
-            column_id: 1
+            name: "Load test board"
+          capture:
+            - json: "$.id"
+              as: boardId
+            - json: "$.columns[0].id"
+              as: todoColumn
+            - json: "$.columns[1].id"
+              as: doingColumn
+          expect:
+            - statusCode: 201
+
+      - patch:
+          url: "/api/v1/boards/{{ boardId }}"
+          json:
+            name: "Load test board renamed"
+          expect:
+            - statusCode: 200
+
+      - post:
+          url: "/api/v1/boards/{{ boardId }}/tasks"
+          json:
+            column_id: "{{ todoColumn }}"
             title: "Write release notes"
             priority: "high"
             due_date: "2030-01-15"
@@ -77,13 +101,24 @@ scenarios:
           expect:
             - statusCode: 201
 
+      - post:
+          url: "/api/v1/boards/{{ boardId }}/tasks"
+          json:
+            column_id: "{{ todoColumn }}"
+            title: "Tag the release"
+          capture:
+            - json: "$.id"
+              as: secondTaskId
+          expect:
+            - statusCode: 201
+
       - get:
-          url: "/api/v1/tasks/{{ taskId }}"
+          url: "/api/v1/boards/{{ boardId }}/tasks?q=release&priority=high"
           expect:
             - statusCode: 200
 
       - get:
-          url: "/api/v1/boards/1/tasks?q=release&column_id=1"
+          url: "/api/v1/tasks/{{ taskId }}"
           expect:
             - statusCode: 200
 
@@ -95,37 +130,93 @@ scenarios:
           expect:
             - statusCode: 200
 
+      - post:
+          url: "/api/v1/tasks/{{ secondTaskId }}/move"
+          json:
+            column_id: "{{ doingColumn }}"
+          expect:
+            - statusCode: 200
+
+      - post:
+          url: "/api/v1/tasks/{{ taskId }}/archive"
+          expect:
+            - statusCode: 200
+      - post:
+          url: "/api/v1/tasks/{{ taskId }}/unarchive"
+          expect:
+            - statusCode: 200
+      - post:
+          url: "/api/v1/tasks/{{ taskId }}/trash"
+          expect:
+            - statusCode: 200
+      - post:
+          url: "/api/v1/tasks/{{ taskId }}/restore"
+          expect:
+            - statusCode: 200
+      - post:
+          url: "/api/v1/tasks/{{ taskId }}/trash"
+          expect:
+            - statusCode: 200
       - delete:
           url: "/api/v1/tasks/{{ taskId }}"
           expect:
             - statusCode: 204
 
-  # Most real traffic is reading: create one todo, read it a few times,
-  # then clean up.
-  - name: browse todos
+      - post:
+          url: "/api/v1/tasks/{{ secondTaskId }}/trash"
+          expect:
+            - statusCode: 200
+      - delete:
+          url: "/api/v1/boards/{{ boardId }}/trash"
+          expect:
+            - statusCode: 200
+
+      - get:
+          url: "/api/v1/boards/{{ boardId }}"
+          expect:
+            - statusCode: 200
+      - delete:
+          url: "/api/v1/boards/{{ boardId }}?confirm_name=Load%20test%20board%20renamed"
+          expect:
+            - statusCode: 204
+
+  # Most real traffic is reading: open the board list and a board.
+  - name: browse boards
     weight: 7
     flow:
       - post:
-          url: "/api/v1/boards/1/tasks"
+          url: "/api/v1/boards"
           json:
-            column_id: 2
-            title: "Something to read"
+            name: "Read only board"
           capture:
             - json: "$.id"
-              as: taskId
+              as: boardId
+            - json: "$.columns[0].id"
+              as: todoColumn
+          expect:
+            - statusCode: 201
+      - post:
+          url: "/api/v1/boards/{{ boardId }}/tasks"
+          json:
+            column_id: "{{ todoColumn }}"
+            title: "Something to read"
           expect:
             - statusCode: 201
       - loop:
           - get:
-              url: "/api/v1/boards/1/tasks?column_id=2"
+              url: "/api/v1/boards"
               expect:
                 - statusCode: 200
           - get:
-              url: "/api/v1/tasks/{{ taskId }}"
+              url: "/api/v1/boards/{{ boardId }}"
+              expect:
+                - statusCode: 200
+          - get:
+              url: "/api/v1/boards/{{ boardId }}/tasks"
               expect:
                 - statusCode: 200
         count: 5
       - delete:
-          url: "/api/v1/tasks/{{ taskId }}"
+          url: "/api/v1/boards/{{ boardId }}?confirm_name=Read%20only%20board"
           expect:
             - statusCode: 204

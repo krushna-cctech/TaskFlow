@@ -1,13 +1,10 @@
 package transport
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
+	kitendpoint "github.com/go-kit/kit/endpoint"
 	"github.com/go-kit/kit/transport"
 	httptransport "github.com/go-kit/kit/transport/http"
 	"github.com/go-kit/log"
@@ -15,21 +12,23 @@ import (
 
 	"github.com/krushna-cctech/TaskFlow/endpoint"
 	api "github.com/krushna-cctech/TaskFlow/internal/api/generated"
-	"github.com/krushna-cctech/TaskFlow/model"
 )
 
-var (
-	ErrInvalidID   = errors.New("invalid id")
-	ErrInvalidJSON = errors.New("invalid JSON body")
-)
-
+// MakeHTTPHandler connects every route of swagger.yaml to its endpoint,
+// with a decoder (HTTP -> request struct) and an encoder (result -> JSON).
 func MakeHTTPHandler(e endpoint.Endpoints, logger log.Logger) http.Handler {
 	options := []httptransport.ServerOption{
 		httptransport.ServerErrorHandler(transport.NewLogErrorHandler(logger)),
 		httptransport.ServerErrorEncoder(encodeError),
 	}
+	// server builds a go-kit HTTP handler: decode, call the endpoint, encode.
+	server := func(ep kitendpoint.Endpoint, dec httptransport.DecodeRequestFunc, enc httptransport.EncodeResponseFunc) http.Handler {
+		return httptransport.NewServer(ep, dec, enc, options...)
+	}
 
 	r := mux.NewRouter()
+
+	// Unknown paths and wrong methods also answer in the API error format.
 	r.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, api.ErrorErrorCodeNotFound, "Endpoint not found.", nil)
 	})
@@ -43,107 +42,31 @@ func MakeHTTPHandler(e endpoint.Endpoints, logger log.Logger) http.Handler {
 
 	// Full paths on the main router (no subrouter), so a wrong method gets
 	// 405 instead of 404.
-	r.Path("/api/v1/boards/{boardId}/tasks").Methods(http.MethodPost).Handler(httptransport.NewServer(
-		e.CreateTask, decodeCreateTaskRequest, encodeCreatedTask, options...))
-	r.Path("/api/v1/boards/{boardId}/tasks").Methods(http.MethodGet).Handler(httptransport.NewServer(
-		e.ListTasks, decodeListTasksRequest, encodeTaskList, options...))
-	r.Path("/api/v1/tasks/{taskId}").Methods(http.MethodGet).Handler(httptransport.NewServer(
-		e.GetTask, decodeTaskIDRequest, encodeTask, options...))
-	r.Path("/api/v1/tasks/{taskId}").Methods(http.MethodPatch).Handler(httptransport.NewServer(
-		e.UpdateTask, decodeUpdateTaskRequest, encodeTask, options...))
-	r.Path("/api/v1/tasks/{taskId}").Methods(http.MethodDelete).Handler(httptransport.NewServer(
-		e.DeleteTask, decodeTaskIDRequest, encodeNoContent, options...))
+	const v1 = "/api/v1"
+
+	// Boards
+	r.Path(v1 + "/boards").Methods(http.MethodGet).Handler(server(e.ListBoards, decodeNoRequest, encodeBoardList))
+	r.Path(v1 + "/boards").Methods(http.MethodPost).Handler(server(e.CreateBoard, decodeCreateBoardRequest, encodeCreatedBoard))
+	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodGet).Handler(server(e.GetBoard, decodeIDRequest("boardId"), encodeBoard))
+	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodPatch).Handler(server(e.RenameBoard, decodeRenameBoardRequest, encodeBoard))
+	r.Path(v1 + "/boards/{boardId}").Methods(http.MethodDelete).Handler(server(e.DeleteBoard, decodeDeleteBoardRequest, encodeNoContent))
+
+	// Tasks
+	r.Path(v1 + "/boards/{boardId}/tasks").Methods(http.MethodGet).Handler(server(e.ListTasks, decodeListTasksRequest, encodeTaskPage))
+	r.Path(v1 + "/boards/{boardId}/tasks").Methods(http.MethodPost).Handler(server(e.CreateTask, decodeCreateTaskRequest, encodeCreatedTask))
+	r.Path(v1 + "/tasks/{taskId}").Methods(http.MethodGet).Handler(server(e.GetTask, decodeIDRequest("taskId"), encodeTask))
+	r.Path(v1 + "/tasks/{taskId}").Methods(http.MethodPatch).Handler(server(e.UpdateTask, decodeUpdateTaskRequest, encodeTask))
+	r.Path(v1 + "/tasks/{taskId}/move").Methods(http.MethodPost).Handler(server(e.MoveTask, decodeMoveTaskRequest, encodeTask))
+
+	// Archive and trash
+	r.Path(v1 + "/tasks/{taskId}/archive").Methods(http.MethodPost).Handler(server(e.ArchiveTask, decodeIDRequest("taskId"), encodeTask))
+	r.Path(v1 + "/tasks/{taskId}/unarchive").Methods(http.MethodPost).Handler(server(e.UnarchiveTask, decodeIDRequest("taskId"), encodeTask))
+	r.Path(v1 + "/tasks/{taskId}/trash").Methods(http.MethodPost).Handler(server(e.TrashTask, decodeIDRequest("taskId"), encodeTask))
+	r.Path(v1 + "/tasks/{taskId}/restore").Methods(http.MethodPost).Handler(server(e.RestoreTask, decodeIDRequest("taskId"), encodeTask))
+	r.Path(v1 + "/tasks/{taskId}").Methods(http.MethodDelete).Handler(server(e.DeleteTask, decodeIDRequest("taskId"), encodeNoContent))
+	r.Path(v1 + "/boards/{boardId}/trash").Methods(http.MethodDelete).Handler(server(e.EmptyTrash, decodeIDRequest("boardId"), encodeEmptyTrash))
 
 	return logRequests(logger, r)
-}
-
-func decodeCreateTaskRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	boardID, err := pathID(r, "boardId")
-	if err != nil {
-		return nil, err
-	}
-	var body api.CreateTaskRequest
-	if err := decodeJSON(r, &body); err != nil {
-		return nil, err
-	}
-
-	task := model.Task{
-		BoardID:     boardID,
-		ColumnID:    body.ColumnId,
-		Title:       body.Title,
-		Description: body.Description,
-		Priority:    (*string)(body.Priority),
-	}
-	if body.DueDate != nil {
-		d := body.DueDate.Time
-		task.DueDate = &d
-	}
-	return endpoint.CreateTaskRequest{Task: task}, nil
-}
-
-func decodeListTasksRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	boardID, err := pathID(r, "boardId")
-	if err != nil {
-		return nil, err
-	}
-	req := endpoint.ListTasksRequest{BoardID: boardID, Query: r.URL.Query().Get("q")}
-	if s := r.URL.Query().Get("column_id"); s != "" {
-		if req.ColumnID, err = strconv.ParseInt(s, 10, 64); err != nil || req.ColumnID < 1 {
-			return nil, ErrInvalidID
-		}
-	}
-	return req, nil
-}
-
-func decodeTaskIDRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	id, err := pathID(r, "taskId")
-	if err != nil {
-		return nil, err
-	}
-	return endpoint.IDRequest{ID: id}, nil
-}
-
-func decodeUpdateTaskRequest(_ context.Context, r *http.Request) (interface{}, error) {
-	id, err := pathID(r, "taskId")
-	if err != nil {
-		return nil, err
-	}
-	var body api.UpdateTaskRequest
-	if err := decodeJSON(r, &body); err != nil {
-		return nil, err
-	}
-
-	update := model.TaskUpdate{
-		Version:     body.Version,
-		Title:       body.Title,
-		Description: body.Description,
-		Priority:    (*string)(body.Priority),
-	}
-	if body.DueDate != nil {
-		d := body.DueDate.Time
-		update.DueDate = &d
-	}
-	return endpoint.UpdateTaskRequest{ID: id, Update: update}, nil
-}
-
-// pathID reads a positive integer id from the URL path.
-func pathID(r *http.Request, name string) (int64, error) {
-	id, err := strconv.ParseInt(mux.Vars(r)[name], 10, 64)
-	if err != nil || id < 1 {
-		return 0, ErrInvalidID
-	}
-	return id, nil
-}
-
-// decodeJSON reads the body into v. Unknown fields are rejected so typos in
-// field names do not go unnoticed.
-func decodeJSON(r *http.Request, v interface{}) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return ErrInvalidJSON
-	}
-	return nil
 }
 
 // statusRecorder remembers the status code so it can be logged.
@@ -157,7 +80,7 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// logRequests writes one log line per request.
+// logRequests writes one log line per request: method, path, status, time.
 func logRequests(logger log.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
